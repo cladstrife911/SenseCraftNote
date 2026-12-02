@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from functools import wraps
 from zoneinfo import ZoneInfo
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from markupsafe import escape
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 MAX_LEN = 120
 DB_PATH = os.environ.get("DB_PATH", "/data/messages.db")
@@ -21,12 +22,30 @@ ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 MIN_PASSWORD_LEN = 8
 
+def load_secret_key():
+    """Session signing key: SECRET_KEY if set, else a random key kept next to the
+    database so every gunicorn worker shares it and sessions survive restarts."""
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = os.path.join(os.path.dirname(DB_PATH) or ".", "secret_key")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+    except FileExistsError:
+        pass  # created earlier, or by another worker starting at the same time
+    for _ in range(50):  # another worker may still be writing it
+        with open(path) as f:
+            key = f.read().strip()
+        if key:
+            return key
+        time.sleep(0.05)
+    raise RuntimeError(f"Empty secret key file: {path}")
+
+
 app = Flask(__name__)
-# Session cookies must be signed with the same key in every gunicorn worker and
-# survive restarts, so derive it from the admin token unless one is given.
-app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(
-    b"sensecraftnote-session:" + ADMIN_TOKEN.encode()
-).hexdigest()
+app.secret_key = load_secret_key()
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 
@@ -94,12 +113,95 @@ def to_dict(row):
     return dict(row) if row else None
 
 
+# --- Sessions, CSRF and user authentication --------------------------------
+
+# Compared against when a username doesn't exist, so a failed login takes the
+# same time whether or not the user exists.
+_DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+
+def csrf_ok():
+    return hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", ""))
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+def password_fingerprint(password_hash):
+    # Stored in the session so that changing a user's password signs them out.
+    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+
+
+def authenticate(username, password):
+    """Return the user row if the credentials are valid, else None."""
+    row = get_db().execute(
+        "SELECT * FROM users WHERE username = ?", ((username or "").strip(),)
+    ).fetchone()
+    if not check_password_hash(row["password_hash"] if row else _DUMMY_HASH, password or ""):
+        return None
+    return row
+
+
+def current_user():
+    """The signed-in user, or None if absent, deleted or their password changed."""
+    if "user" not in g:
+        g.user = None
+        uid = session.get("user_id")
+        if uid is not None:
+            row = get_db().execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+            if row and session.get("user_pw") == password_fingerprint(row["password_hash"]):
+                g.user = row
+    return g.user
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if current_user() is None:
+            return redirect(url_for("login", next=request.path))
+        if request.method == "POST" and not csrf_ok():
+            abort(400)
+        return view(*args, **kwargs)
+    return wrapper
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        user = authenticate(request.form.get("username"), request.form.get("password"))
+        if user:
+            session["user_id"] = user["id"]
+            session["user_pw"] = password_fingerprint(user["password_hash"])
+            nxt = request.args.get("next", "")
+            # Only follow local paths, never another site.
+            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("index"))
+        error = "Invalid username or password."
+    no_users = get_db().execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
+    return render_template("login.html", error=error, no_users=no_users)
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    session.pop("user_id", None)
+    session.pop("user_pw", None)
+    return redirect(url_for("login"))
+
+
 @app.route("/", methods=["GET", "POST"])
+@login_required
 def index():
     error = None
     if request.method == "POST":
         try:
-            save_message(request.form.get("text"), request.form.get("author"))
+            save_message(request.form.get("text"), current_user()["username"])
             return redirect(url_for("index", sent=1))
         except ValueError as e:
             error = str(e)
@@ -112,6 +214,7 @@ def index():
         max_len=MAX_LEN,
         error=error,
         sent=request.args.get("sent"),
+        user=current_user(),
     )
 
 
@@ -150,9 +253,15 @@ def allow_cors(resp):
 
 @app.route("/api/messages", methods=["POST"])
 def api_post():
+    """Post a message as a user, authenticated with HTTP Basic auth."""
+    auth = request.authorization
+    user = authenticate(auth.username, auth.password) if auth and auth.type == "basic" else None
+    if user is None:
+        return (jsonify({"error": "Username and password required (HTTP Basic auth)."}), 401,
+                {"WWW-Authenticate": 'Basic realm="SenseCraftNote"'})
     data = request.get_json(silent=True) or request.form
     try:
-        save_message(data.get("text"), data.get("author"))
+        save_message(data.get("text"), user["username"])
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify(to_dict(latest_message())), 201
@@ -165,11 +274,9 @@ def admin_required(view):
     def wrapper(*args, **kwargs):
         if not ADMIN_TOKEN:
             abort(404)
-        if not session.get("admin"):
+        if not session.get("admin") or session.get("admin_tok") != password_fingerprint(ADMIN_TOKEN):
             return redirect(url_for("admin_login"))
-        if request.method == "POST" and not hmac.compare_digest(
-            request.form.get("csrf", ""), session.get("csrf", "")
-        ):
+        if request.method == "POST" and not csrf_ok():
             abort(400)
         return view(*args, **kwargs)
     return wrapper
@@ -189,9 +296,9 @@ def admin_login():
     error = None
     if request.method == "POST":
         if hmac.compare_digest(request.form.get("token", "").encode(), ADMIN_TOKEN.encode()):
-            session.clear()
             session["admin"] = True
-            session["csrf"] = secrets.token_urlsafe(32)
+            # Bind the admin session to the current token: changing it signs admins out.
+            session["admin_tok"] = password_fingerprint(ADMIN_TOKEN)
             return redirect(url_for("admin"))
         error = "Invalid token."
     return render_template("admin_login.html", error=error)
@@ -200,7 +307,8 @@ def admin_login():
 @app.route("/admin/logout", methods=["POST"])
 @admin_required
 def admin_logout():
-    session.clear()
+    session.pop("admin", None)
+    session.pop("admin_tok", None)
     return redirect(url_for("admin_login"))
 
 
@@ -210,7 +318,7 @@ def admin():
     users = get_db().execute(
         "SELECT id, username, created_at FROM users ORDER BY username"
     ).fetchall()
-    return render_template("admin.html", users=users, csrf=session["csrf"],
+    return render_template("admin.html", users=users, csrf=csrf_token(),
                            min_password_len=MIN_PASSWORD_LEN)
 
 

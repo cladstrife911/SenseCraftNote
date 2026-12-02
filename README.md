@@ -6,7 +6,8 @@ Post short notes from your phone or computer and show them on a 7.5" e-ink displ
 SenseCraftNote is a small self-hosted web app. You type a message of up to 120 characters on a web page, and the
 display shows the latest one, with its author, date and time, at its next refresh. It runs in Docker on port 8042.
 
-- **Send messages** from a simple web page that also lists the 10 most recent ones.
+- **Send messages** from a simple web page that also lists the 10 most recent ones. Users sign in with their own
+  username and password, and each message is signed with the sender's username.
 - **Show them on the canvas** next to your other widgets (weather, for example). `/api/latest` returns the latest
   message in the same JSON format as the ZenQuotes quote of the day, so you set it up the same way and resize it
   freely. A full-screen 800×480 page is also available.
@@ -26,15 +27,23 @@ I printed this [minimal stand](https://www.printables.com/model/1720161-minimal-
 docker compose up -d --build
 ```
 
-Then open http://<host>:8042 to send a message. Messages are stored in SQLite in the `sensecraftnote-data` Docker volume.
+Then create users on the admin page (see below), and open http://<host>:8042 to sign in and send a message.
+Messages and users are stored in SQLite in the `sensecraftnote-data` Docker volume.
 
 | Route | Purpose |
 |---|---|
-| `/` | Web UI: send a message (120 chars max) and see recent ones |
+| `/login` | Sign in as a user |
+| `/` | Web UI (signed-in users): send a message (120 chars max) and see recent ones |
 | `/admin` | Admin page: create, rename, change password of and delete users (needs `ADMIN_TOKEN`) |
 | `/display` | 800×480 black-and-white page showing the latest message, for the e-ink canvas |
 | `/api/latest` | Latest message in the ZenQuotes format plus date/time: `[{"q": message, "a": author, "date": "dd/mm/yy", "time": "hh:mm", "h": html}]` (local time, set by `TZ` in `docker-compose.yml`) |
-| `POST /api/messages` | Send a message as JSON or form data: `{"text": "...", "author": "..."}` |
+| `POST /api/messages` | Send a message as a user (HTTP Basic auth), JSON or form data: `{"text": "..."}` |
+
+`/display` and `/api/latest` are public so the display can read them without signing in. To post from a script:
+
+```sh
+curl -u alice:her-password -H 'Content-Type: application/json' -d '{"text":"Back at 7"}' http://<host>:8042/api/messages
+```
 
 ## Admin page
 
@@ -49,7 +58,19 @@ docker compose up -d
 ```
 
 Open `http://<host>:8042/admin` and sign in with that token. Passwords are stored as scrypt hashes.
-Changing `ADMIN_TOKEN` signs out existing admin sessions.
+Changing `ADMIN_TOKEN` signs out existing admin sessions. Changing a user's password or deleting the user signs
+that user out.
+
+## Tests
+
+The `tests/` folder holds the test material:
+
+| File | Purpose |
+|---|---|
+| `test_*.py`, `conftest.py` | pytest suite: messages, display API, date/time, user sign-in, admin page. Each test uses its own temporary database. |
+| `run_tests.sh` | Builds the image and runs the suite inside Docker, so no local Python setup is needed. Extra arguments go to pytest, e.g. `tests/run_tests.sh -k admin`. |
+| `smoke_test.sh` | Read-only checks against a running instance: `tests/smoke_test.sh [http://host:8042]`. Sends no messages. |
+| `requirements.txt` | To run the suite without Docker: `pip install -r tests/requirements.txt && pytest tests` |
 
 ## SenseCraft HMI setup
 

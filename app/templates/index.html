@@ -13,6 +13,7 @@
     .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     #count { color: #666; font-size: .9rem; }
     #count.over { color: #c00; }
+    button.link { background: none; color: #555; text-decoration: underline; padding: 0; }
     button { font: inherit; padding: 10px 20px; border: 0; border-radius: 8px; background: #111; color: #fff; cursor: pointer; }
     .msg { padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
     .err { background: #fde8e8; color: #900; }
@@ -25,12 +26,19 @@
   </style>
 </head>
 <body>
-  <h1>SenseCraftNote</h1>
+  <div class="row">
+    <h1>SenseCraftNote</h1>
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <small>Signed in as <strong>{{ user.username }}</strong> ·</small>
+      <button type="submit" class="link">Sign out</button>
+    </form>
+  </div>
   {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
   {% if sent %}<div class="msg ok">Message sent — it will show on the display at its next refresh.</div>{% endif %}
   <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <textarea name="text" id="text" maxlength="{{ max_len }}" placeholder="Your message ({{ max_len }} characters max)" required autofocus></textarea>
-    <input name="author" maxlength="40" placeholder="Your name (optional)">
     <div class="row">
       <span id="count">0 / {{ max_len }}</span>
       <button type="submit">Send</button>

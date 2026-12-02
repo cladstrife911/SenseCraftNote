@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Sign in · SenseCraftNote{% endblock %}
+{% block body %}
+  <h1>SenseCraftNote</h1>
+  {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+  {% if no_users %}<div class="msg err">No users yet. Ask the admin to create one on the /admin page.</div>{% endif %}
+  <form method="post" class="stack">
+    <input name="username" placeholder="Username" required autofocus autocomplete="username">
+    <input type="password" name="password" placeholder="Password" required autocomplete="current-password">
+    <button type="submit">Sign in</button>
+  </form>
+{% endblock %}
