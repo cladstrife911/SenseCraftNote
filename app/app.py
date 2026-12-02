@@ -1,17 +1,33 @@
 """SenseCraftNote - share short messages on a SenseCraft e-ink display."""
+import hashlib
+import hmac
 import os
+import re
+import secrets
 import sqlite3
 from datetime import datetime, timezone
+from functools import wraps
 from zoneinfo import ZoneInfo
 
-from flask import Flask, g, jsonify, redirect, render_template, request, url_for
+from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
+                   request, session, url_for)
 from markupsafe import escape
+from werkzeug.security import generate_password_hash
 
 MAX_LEN = 120
 DB_PATH = os.environ.get("DB_PATH", "/data/messages.db")
 LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Paris")
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+MIN_PASSWORD_LEN = 8
 
 app = Flask(__name__)
+# Session cookies must be signed with the same key in every gunicorn worker and
+# survive restarts, so derive it from the admin token unless one is given.
+app.secret_key = os.environ.get("SECRET_KEY") or hashlib.sha256(
+    b"sensecraftnote-session:" + ADMIN_TOKEN.encode()
+).hexdigest()
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 
 def get_db():
@@ -39,6 +55,18 @@ def init_db():
                    created_at TEXT NOT NULL
                )"""
         )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS users (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                   password_hash TEXT NOT NULL,
+                   created_at TEXT NOT NULL
+               )"""
+        )
+
+
+def now_utc():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def latest_message():
@@ -57,7 +85,7 @@ def save_message(text, author):
     db = get_db()
     db.execute(
         "INSERT INTO messages (text, author, created_at) VALUES (?, ?, ?)",
-        (text, author, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+        (text, author, now_utc()),
     )
     db.commit()
 
@@ -128,6 +156,125 @@ def api_post():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify(to_dict(latest_message())), 201
+
+
+# --- Admin: user management, enabled only when ADMIN_TOKEN is set -----------
+
+def admin_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not ADMIN_TOKEN:
+            abort(404)
+        if not session.get("admin"):
+            return redirect(url_for("admin_login"))
+        if request.method == "POST" and not hmac.compare_digest(
+            request.form.get("csrf", ""), session.get("csrf", "")
+        ):
+            abort(400)
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def check_user_fields(username, password, password_required):
+    if not USERNAME_RE.match(username):
+        raise ValueError("Username: 1-40 letters, digits, '.', '_' or '-'.")
+    if (password or password_required) and len(password) < MIN_PASSWORD_LEN:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD_LEN} characters.")
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if not ADMIN_TOKEN:
+        abort(404)
+    error = None
+    if request.method == "POST":
+        if hmac.compare_digest(request.form.get("token", "").encode(), ADMIN_TOKEN.encode()):
+            session.clear()
+            session["admin"] = True
+            session["csrf"] = secrets.token_urlsafe(32)
+            return redirect(url_for("admin"))
+        error = "Invalid token."
+    return render_template("admin_login.html", error=error)
+
+
+@app.route("/admin/logout", methods=["POST"])
+@admin_required
+def admin_logout():
+    session.clear()
+    return redirect(url_for("admin_login"))
+
+
+@app.route("/admin")
+@admin_required
+def admin():
+    users = get_db().execute(
+        "SELECT id, username, created_at FROM users ORDER BY username"
+    ).fetchall()
+    return render_template("admin.html", users=users, csrf=session["csrf"],
+                           min_password_len=MIN_PASSWORD_LEN)
+
+
+@app.route("/admin/users", methods=["POST"])
+@admin_required
+def admin_create_user():
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    try:
+        check_user_fields(username, password, password_required=True)
+        db = get_db()
+        db.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+            (username, generate_password_hash(password), now_utc()),
+        )
+        db.commit()
+        flash(f"User '{username}' created.", "ok")
+    except ValueError as e:
+        flash(str(e), "err")
+    except sqlite3.IntegrityError:
+        flash(f"User '{username}' already exists.", "err")
+    return redirect(url_for("admin"))
+
+
+@app.route("/admin/users/<int:user_id>", methods=["POST"])
+@admin_required
+def admin_update_user(user_id):
+    """Rename a user and/or set a new password (blank password = unchanged)."""
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    db = get_db()
+    try:
+        check_user_fields(username, password, password_required=False)
+        if password:
+            cur = db.execute(
+                "UPDATE users SET username = ?, password_hash = ? WHERE id = ?",
+                (username, generate_password_hash(password), user_id),
+            )
+        else:
+            cur = db.execute("UPDATE users SET username = ? WHERE id = ?", (username, user_id))
+        db.commit()
+        if cur.rowcount:
+            flash(f"User '{username}' updated.", "ok")
+        else:
+            flash("User not found.", "err")
+    except ValueError as e:
+        flash(str(e), "err")
+    except sqlite3.IntegrityError:
+        flash(f"User '{username}' already exists.", "err")
+    return redirect(url_for("admin"))
+
+
+@app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
+@admin_required
+def admin_delete_user(user_id):
+    db = get_db()
+    row = db.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row:
+        db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        db.commit()
+        flash(f"User '{row['username']}' deleted.", "ok")
+    else:
+        flash("User not found.", "err")
+    return redirect(url_for("admin"))
 
 
 @app.route("/healthz")

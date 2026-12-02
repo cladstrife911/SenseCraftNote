@@ -12,9 +12,25 @@ Then open http://<host>:8042 to send a message. Messages are stored in SQLite in
 | Route | Purpose |
 |---|---|
 | `/` | Web UI: send a message (120 chars max) and see recent ones |
+| `/admin` | Admin page: create, rename, change password of and delete users (needs `ADMIN_TOKEN`) |
 | `/display` | 800×480 black-and-white page showing the latest message, for the e-ink canvas |
 | `/api/latest` | Latest message in the ZenQuotes format plus date/time: `[{"q": message, "a": author, "date": "dd/mm/yy", "time": "hh:mm", "h": html}]` (local time, set by `TZ` in `docker-compose.yml`) |
 | `POST /api/messages` | Send a message as JSON or form data: `{"text": "...", "author": "..."}` |
+
+## Admin page
+
+The admin page is disabled until you set an admin token. The quickest way is `./start.sh`: it creates `.env` with a
+random `ADMIN_TOKEN` (shown once) if there isn't one yet, then builds and starts the container.
+
+To do it by hand, create a `.env` file next to `docker-compose.yml` (it is git-ignored) and restart:
+
+```sh
+echo "ADMIN_TOKEN=$(openssl rand -hex 24)" > .env
+docker compose up -d
+```
+
+Open `http://<host>:8042/admin` and sign in with that token. Passwords are stored as scrypt hashes.
+Changing `ADMIN_TOKEN` signs out existing admin sessions.
 
 ## SenseCraft HMI setup
 

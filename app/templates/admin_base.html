@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SenseCraftNote admin</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 0 auto; padding: 24px 16px; color: #111; background: #fafafa; }
+    h1 { font-size: 1.5rem; margin: 0 0 16px; }
+    h2 { font-size: 1.1rem; margin: 28px 0 10px; }
+    input, button { font: inherit; padding: 8px 10px; border: 1px solid #bbb; border-radius: 8px; background: #fff; min-width: 0; }
+    button { background: #111; color: #fff; border-color: #111; cursor: pointer; }
+    button.danger { background: #fff; color: #b00; border-color: #b00; }
+    button.link { background: none; border: 0; color: #555; text-decoration: underline; padding: 0; }
+    .stack { display: grid; gap: 10px; max-width: 320px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .row input { flex: 1 1 140px; }
+    .user { background: #fff; border: 1px solid #e3e3e3; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .user small { color: #777; display: block; margin-bottom: 8px; }
+    .msg { padding: 10px 12px; border-radius: 8px; margin: 12px 0; }
+    .err { background: #fde8e8; color: #900; }
+    .ok { background: #e7f6ea; color: #185c27; }
+    header { display: flex; justify-content: space-between; align-items: baseline; }
+  </style>
+</head>
+<body>
+  {% for category, text in get_flashed_messages(with_categories=true) %}
+    <div class="msg {{ category }}">{{ text }}</div>
+  {% endfor %}
+  {% block body %}{% endblock %}
+</body>
+</html>

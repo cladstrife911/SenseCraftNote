@@ -1,0 +1,9 @@
+{% extends "admin_base.html" %}
+{% block body %}
+  <h1>Admin</h1>
+  {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+  <form method="post" class="stack">
+    <input type="password" name="token" placeholder="Admin token" required autofocus autocomplete="current-password">
+    <button type="submit">Sign in</button>
+  </form>
+{% endblock %}
