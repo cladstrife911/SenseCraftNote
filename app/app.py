@@ -2,11 +2,14 @@
 import os
 import sqlite3
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from flask import Flask, g, jsonify, redirect, render_template, request, url_for
+from markupsafe import escape
 
 MAX_LEN = 120
 DB_PATH = os.environ.get("DB_PATH", "/data/messages.db")
+LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Paris")
 
 app = Flask(__name__)
 
@@ -92,7 +95,29 @@ def display():
 
 @app.route("/api/latest")
 def api_latest():
-    return jsonify(to_dict(latest_message()) or {"text": "", "author": None, "created_at": None})
+    """Latest message in the same shape as https://zenquotes.io/api/today,
+    so it can be bound to a SenseCraft canvas element like a quote:
+    [{"q": <message>, "a": <author>, "h": <html>}]"""
+    msg = latest_message()
+    text = msg["text"] if msg else "No message yet"
+    author = (msg["author"] or "") if msg else ""
+    date, time = local_date_time(msg["created_at"]) if msg else ("", "")
+    html = f"<blockquote>&ldquo;{escape(text)}&rdquo; &mdash; <footer>{escape(author)}</footer></blockquote>"
+    return jsonify([{"q": text, "a": author, "date": date, "time": time, "h": html}])
+
+
+def local_date_time(iso_utc):
+    """Convert a stored UTC timestamp to local ("dd/mm/yy", "hh:mm")."""
+    dt = datetime.fromisoformat(iso_utc).astimezone(LOCAL_TZ)
+    return dt.strftime("%d/%m/%y"), dt.strftime("%H:%M")
+
+
+@app.after_request
+def allow_cors(resp):
+    # Lets the SenseCraft web editor preview the JSON endpoints from the browser.
+    if request.path.startswith("/api/"):
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+    return resp
 
 
 @app.route("/api/messages", methods=["POST"])

@@ -2,6 +2,8 @@ services:
   sensecraftnote:
     build: .
     container_name: sensecraftnote
+    environment:
+      - TZ=Europe/Paris   # time zone for the date/time fields of /api/latest
     ports:
       - "8042:8042"
     volumes:

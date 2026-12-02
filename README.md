@@ -13,14 +13,16 @@ Then open http://<host>:8042 to send a message. Messages are stored in SQLite in
 |---|---|
 | `/` | Web UI: send a message (120 chars max) and see recent ones |
 | `/display` | 800×480 black-and-white page showing the latest message, for the e-ink canvas |
-| `/api/latest` | Latest message as JSON (`text`, `author`, `created_at`) |
+| `/api/latest` | Latest message in the ZenQuotes format plus date/time: `[{"q": message, "a": author, "date": "dd/mm/yy", "time": "hh:mm", "h": html}]` (local time, set by `TZ` in `docker-compose.yml`) |
 | `POST /api/messages` | Send a message as JSON or form data: `{"text": "...", "author": "..."}` |
 
 ## SenseCraft HMI setup
 
-In the SenseCraft HMI canvas editor, add a **Web** element (or set the whole page to a web page). Point it at
-`http://<host>:8042/display` and choose a refresh interval. If you prefer to build the layout yourself,
-use a data element that reads `/api/latest` and shows its `text` field.
+**Recommended (fits next to other widgets such as weather):** set up the message like a ZenQuotes quote.
+Wherever the canvas element uses `https://zenquotes.io/api/today`, use `http://<host>:8042/api/latest` instead.
+Fields are identical: `q` is the message, `a` the author. Size and place the element on the canvas like any other.
+
+**Full screen:** point a web element at `http://<host>:8042/display` (an 800×480 page) and choose a refresh interval.
 
 Note: if SenseCraft renders web content from its cloud rather than from the device, `<host>` must be reachable
 from the internet (through a reverse proxy or tunnel, for example), not only from your LAN.
