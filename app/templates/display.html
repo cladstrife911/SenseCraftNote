@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=800, height=480">
+  <title>SenseCraftNote display</title>
+  <style>
+    /* Sized for a 7.5" 800x480 monochrome e-paper panel: pure black on white, no grays. */
+    html, body { margin: 0; width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; }
+    body { font-family: "DejaVu Sans", Arial, Helvetica, sans-serif; display: flex; flex-direction: column; box-sizing: border-box; padding: 36px 44px; }
+    #text { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: bold; line-height: 1.2; word-wrap: break-word; overflow-wrap: anywhere; }
+    footer { border-top: 3px solid #000; padding-top: 10px; display: flex; justify-content: space-between; font-size: 22px; }
+  </style>
+</head>
+<body>
+  <div id="text">{{ msg.text if msg else "No message yet" }}</div>
+  <footer>
+    <span>{{ msg.author or "" if msg else "" }}</span>
+    <span>{{ msg.created_at[:16].replace("T", " ") ~ " UTC" if msg else "" }}</span>
+  </footer>
+  <script>
+    // Shrink the font until the message fits the available area.
+    (function () {
+      var el = document.getElementById('text'), size = 96;
+      el.style.fontSize = size + 'px';
+      while (size > 28 && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+        size -= 4; el.style.fontSize = size + 'px';
+      }
+    })();
+  </script>
+</body>
+</html>

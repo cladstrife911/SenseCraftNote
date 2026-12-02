@@ -1,0 +1,12 @@
+services:
+  sensecraftnote:
+    build: .
+    container_name: sensecraftnote
+    ports:
+      - "8042:8042"
+    volumes:
+      - sensecraftnote-data:/data
+    restart: unless-stopped
+
+volumes:
+  sensecraftnote-data:
