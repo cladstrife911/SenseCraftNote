@@ -1,5 +1,24 @@
 # SenseCraftNote
-web app compatible with SenseCraft eink display system to share messages
+
+Post short notes from your phone or computer and show them on a 7.5" e-ink display running
+[SenseCraft HMI](https://sensecraft.seeed.cc/hmi).
+
+SenseCraftNote is a small self-hosted web app. You type a message of up to 120 characters on a web page, and the
+display shows the latest one, with its author, date and time, at its next refresh. It runs in Docker on port 8042.
+
+- **Send messages** from a simple web page that also lists the 10 most recent ones.
+- **Show them on the canvas** next to your other widgets (weather, for example). `/api/latest` returns the latest
+  message in the same JSON format as the ZenQuotes quote of the day, so you set it up the same way and resize it
+  freely. A full-screen 800×480 page is also available.
+- **Keep a history**: messages are stored in a SQLite database that survives restarts.
+- **Manage users** from an admin page protected by a token: create, rename, change the password of and delete users.
+
+# Hardware needed
+
+I'm using this kit:
+https://wiki.seeedstudio.com/trmnl_7inch5_diy_kit_main_page/
+
+I printed this [minimal stand](https://www.printables.com/model/1720161-minimal-diy-trmnl-stand/files)
 
 ## Run
 
@@ -43,7 +62,7 @@ Fields are identical: `q` is the message, `a` the author. Size and place the ele
 Note: if SenseCraft renders web content from its cloud rather than from the device, `<host>` must be reachable
 from the internet (through a reverse proxy or tunnel, for example), not only from your LAN.
 
-# Prompt for LLM
+# Initial prompt for LLM
 
 I have a 7 inch eink display running the sensecraft sytem (https://sensecraft.seeed.cc/hmi).
 I would like to develop in this repository a web application to share short messages (120 characters) to be displayed on the screen.
@@ -52,4 +71,44 @@ The Web UI should have a text box to send the message.
 The application should be deployed through docker and exposed to port HTTP 8042.
 
 The canvas shall display the latest message sent through the webui.
+
+## Follow-up prompts
+
+The prompts given to the LLM after the initial one above, in order. The LLM was Claude Opus 5.5
+(model ID `claude-opus-5-5`) by Anthropic, used through Claude Code.
+
+1. can you read the README to find your instruction?
+2. commit this first version
+3. on my canva I currently have weather information, will it be possible to resize the message when configuring the canvas?
+4. I have an example with https://zenquotes.io/api/today that displays a quote from the day and the author
+5. can you rename /api/today to /api/latest to better match the actual behavior to fetch the latest posted message?
+6. can you add the date dd/mm/yy and the time hh:mm in the api result?
+7. please commit
+8. push it
+9. now I would like to have an admin page, accessible with a ADMIN_TOKEN passed to docker. The admin page would allow me to create/delete/update users with associated password
+10. what should I put in the .env?
+11. can you add a bash script to creat .env and run the docker?
+12. commit and push
+13. Can you update the README "Prompt for LLM" to add the list of prompt I gave you?
+14. can you add your name and version also?
+15. can you add some KPI? number of token used and time required to generate and test the code?
+
+## KPIs
+
+Measured from the Claude Code session transcript (2 Dec 2026), from prompt 1 up to prompt 15.
+
+| Metric | Value |
+|---|---|
+| Prompts | 15 (1 initial + 14 follow-ups) |
+| Model API calls | 40 |
+| Output tokens (code and answers written) | 28,633 |
+| Input tokens, new | 91,000 (104 uncached + 90,891 written to cache) |
+| Input tokens, re-read from cache | 2,546,558 |
+| Total tokens | 2,666,186 |
+| Active time (Claude generating, building and testing) | 7 min 30 s |
+| Elapsed time (first to last prompt) | 1 h 05 min |
+
+Input tokens are high because each model call re-sends the whole conversation, mostly served from the prompt cache.
+Active time includes Docker image builds and the tests run against the container. The longest steps were the
+first version (1 min 51 s), the admin page (1 min 16 s) and the ZenQuotes-style endpoint (1 min 11 s).
 
