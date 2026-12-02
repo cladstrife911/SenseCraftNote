@@ -20,7 +20,7 @@ DB_PATH = os.environ.get("DB_PATH", "/data/messages.db")
 LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Paris")
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
-MIN_PASSWORD_LEN = 8
+MIN_PASSWORD_LEN = 4
 
 def load_secret_key():
     """Session signing key: SECRET_KEY if set, else a random key kept next to the

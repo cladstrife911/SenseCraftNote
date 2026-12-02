@@ -118,6 +118,8 @@ The prompts given to the LLM after the initial one above, in order. The LLM was 
 
 Measured from the Claude Code session transcript (2 Dec 2026), from prompt 1 up to prompt 15.
 
+Metrics below obtained to reach tag 1.0 of the application.
+
 | Metric | Value |
 |---|---|
 | Prompts | 15 (1 initial + 14 follow-ups) |

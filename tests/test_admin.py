@@ -62,7 +62,8 @@ def test_create_user_hashes_password(admin, app_module):
 def test_create_user_validation(admin):
     admin.form("/admin/users", username="alice", password="secret123")
     assert "already exists" in flashes(admin.form("/admin/users", username="ALICE", password="secret123"))
-    assert "at least 8 characters" in flashes(admin.form("/admin/users", username="bob", password="short"))
+    assert "at least 4 characters" in flashes(admin.form("/admin/users", username="bob", password="abc"))
+    assert "created" in flashes(admin.form("/admin/users", username="carol", password="abcd"))
     assert "Username:" in flashes(admin.form("/admin/users", username="bad name", password="secret123"))
     assert "Username:" in flashes(admin.form("/admin/users", username="x" * 41, password="secret123"))
 
