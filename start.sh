@@ -3,6 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Docker Compose v2 ("docker compose"), else the older standalone "docker-compose".
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE=(docker compose)
+elif command -v docker-compose >/dev/null 2>&1; then
+  COMPOSE=(docker-compose)
+else
+  echo "Docker Compose is not installed. On Ubuntu/Debian install it with one of:" >&2
+  echo "  sudo apt install docker-compose-v2       # Docker from Ubuntu packages (docker.io)" >&2
+  echo "  sudo apt install docker-compose-plugin   # Docker from Docker's own repository" >&2
+  exit 1
+fi
+
 random_hex() {
   if command -v openssl >/dev/null 2>&1; then
     openssl rand -hex 24
@@ -28,7 +40,7 @@ else
   echo
 fi
 
-docker compose up -d --build
+"${COMPOSE[@]}" up -d --build
 
 echo
 echo "SenseCraftNote is running:"
