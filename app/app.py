@@ -1,11 +1,14 @@
 """SenseCraftNote - share short messages on a SenseCraft e-ink display."""
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
 import sqlite3
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from functools import wraps
 from zoneinfo import ZoneInfo
@@ -19,6 +22,8 @@ MAX_LEN = 120
 DB_PATH = os.environ.get("DB_PATH", "/data/messages.db")
 LOCAL_TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Paris")
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+ENERGY_HUB_URL = os.environ.get("ENERGY_HUB_URL", "").rstrip("/")
+ENERGY_HUB_TIMEOUT = 3  # seconds
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 MIN_PASSWORD_LEN = 4
 
@@ -237,6 +242,33 @@ def api_latest():
     return jsonify([{"q": text, "a": author, "date": date, "time": time, "h": html}])
 
 
+@app.route("/api/energy")
+def api_energy():
+    """Relay energy_hub's /api/sensecraft, so that energy_hub can stay on the local network.
+    The caller's token is passed on and checked by energy_hub."""
+    if not ENERGY_HUB_URL:
+        abort(404)
+    token = request.headers.get("Authorization", "")
+    if not token.startswith("Bearer ") or not token[7:].strip():
+        # Never ask without a token: energy_hub answers everybody if it has none configured
+        return jsonify({"error": "Token required (Authorization: Bearer ...)."}), 401
+    hub_request = urllib.request.Request(f"{ENERGY_HUB_URL}/api/sensecraft", headers={"Authorization": token})
+    try:
+        with urllib.request.urlopen(hub_request, timeout=ENERGY_HUB_TIMEOUT) as hub_response:
+            data = json.load(hub_response)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return jsonify({"error": "Invalid token."}), 401
+        app.logger.warning("energy_hub answered %s", e.code)
+        return jsonify({"error": "energy_hub error."}), 502
+    except (OSError, ValueError) as e:
+        app.logger.warning("energy_hub unavailable: %s", e)
+        return jsonify({"error": "energy_hub unavailable."}), 502
+    resp = jsonify(data)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def local_date_time(iso_utc):
     """Convert a stored UTC timestamp to local ("dd/mm/yy", "hh:mm")."""
     dt = datetime.fromisoformat(iso_utc).astimezone(LOCAL_TZ)
@@ -248,6 +280,8 @@ def allow_cors(resp):
     # Lets the SenseCraft web editor preview the JSON endpoints from the browser.
     if request.path.startswith("/api/"):
         resp.headers["Access-Control-Allow-Origin"] = "*"
+    if request.path == "/api/energy":
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization"
     return resp
 
 

@@ -18,6 +18,12 @@ check "/api/latest is public"                "200" "$(status "$BASE/api/latest")
 check "/api/latest has q, a, date, time, h"  "yes" "$(curl -s "$BASE/api/latest" | python3 -c \
   'import json,sys; d=json.load(sys.stdin); print("yes" if isinstance(d,list) and {"q","a","date","time","h"} <= d[0].keys() else "no")')"
 check "posting without a password refused"   "401" "$(status -X POST -H 'Content-Type: application/json' -d '{"text":"x"}' "$BASE/api/messages")"
+energy="$(status "$BASE/api/energy")"
+case "$energy" in
+  401) echo "PASS  /api/energy enabled (needs a token)";;
+  404) echo "INFO  /api/energy disabled (ENERGY_HUB_URL not set)";;
+  *)   echo "FAIL  /api/energy without a token returned $energy"; fails=$((fails + 1));;
+esac
 admin="$(status "$BASE/admin")"
 case "$admin" in
   302) echo "PASS  /admin enabled (redirects to token sign-in)";;
