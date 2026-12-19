@@ -5,6 +5,7 @@ services:
     environment:
       - TZ=Europe/Paris   # time zone for the date/time fields of /api/latest
       - ADMIN_TOKEN=${ADMIN_TOKEN:-}   # set in .env to enable /admin (disabled when empty)
+      - ENERGY_HUB_URL=${ENERGY_HUB_URL:-}   # set in .env to enable /api/energy (disabled when empty)
     ports:
       - "8042:8042"
     volumes:

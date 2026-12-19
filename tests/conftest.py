@@ -23,6 +23,7 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", ADMIN_TOKEN)
     monkeypatch.setenv("TZ", "Europe/Paris")
     monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.delenv("ENERGY_HUB_URL", raising=False)
     import app as module
     module = importlib.reload(module)  # re-read the environment for this test
     module.app.config["TESTING"] = True

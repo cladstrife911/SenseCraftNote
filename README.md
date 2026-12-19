@@ -37,6 +37,7 @@ Messages and users are stored in SQLite in the `sensecraftnote-data` Docker volu
 | `/admin` | Admin page: create, rename, change password of and delete users (needs `ADMIN_TOKEN`) |
 | `/display` | 800×480 black-and-white page showing the latest message, for the e-ink canvas |
 | `/api/latest` | Latest message in the ZenQuotes format plus date/time: `[{"q": message, "a": author, "date": "dd/mm/yy", "time": "hh:mm", "h": html}]` (local time, set by `TZ` in `docker-compose.yml`) |
+| `/api/energy` | Electricity measurements relayed from [energy_hub](https://github.com/cladstrife911/energy_hub) (needs its token, see below) |
 | `POST /api/messages` | Send a message as a user (HTTP Basic auth), JSON or form data: `{"text": "..."}` |
 
 `/display` and `/api/latest` are public so the display can read them without signing in. To post from a script:
@@ -60,6 +61,26 @@ docker compose up -d
 Open `http://<host>:8042/admin` and sign in with that token. Passwords are stored as scrypt hashes.
 Changing `ADMIN_TOKEN` signs out existing admin sessions. Changing a user's password or deleting the user signs
 that user out.
+
+## Energy data
+
+SenseCraftNote can relay the electricity measurements of
+[energy_hub](https://github.com/cladstrife911/energy_hub), so that the display gets them without exposing
+energy_hub itself to the internet. Set its address in `.env`, then restart:
+
+```sh
+echo "ENERGY_HUB_URL=http://<energy_hub host>:8080" >> .env
+docker compose up -d --build
+```
+
+On the SenseCraft canvas, add a second external API:
+
+- URL: `https://<your domain>/api/energy`
+- Headers: `{"Authorization": "Bearer <SENSECRAFT_TOKEN of energy_hub>"}`
+
+The fields are described in the energy_hub README. energy_hub checks the token, which is not stored here:
+**`SENSECRAFT_TOKEN` must be set in energy_hub**, otherwise it accepts any token. `/api/energy` is disabled
+(404) when `ENERGY_HUB_URL` is empty, and returns 502 when energy_hub cannot be reached.
 
 ## Tests
 
